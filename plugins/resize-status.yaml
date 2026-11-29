@@ -1,0 +1,63 @@
+apiVersion: krew.googlecontainertools.github.com/v1alpha2
+kind: Plugin
+metadata:
+  name: resize-status
+spec:
+  version: v0.3.0
+  homepage: https://github.com/spro1/kubectl-resize-status
+  shortDescription: Show why an in-place pod resize is not applied
+  description: |
+    Lists pods whose in-place resize (PodResizePending, PodResizeInProgress)
+    has not been applied, and explains where it is stuck: desired, allocated
+    and applied values side by side, how much the node lacks and which pods
+    hold that capacity. "preflight" predicts whether a resize would be
+    accepted, deferred or infeasible before it is requested.
+
+    Read-only: it never resizes anything and installs nothing in the cluster.
+    Needs Kubernetes v1.33 or newer.
+  caveats: |
+    The node capacity estimate needs "get nodes" and cluster-wide "list pods".
+    Without them that part of the output is skipped.
+  platforms:
+  - selector:
+      matchLabels:
+        os: linux
+        arch: amd64
+    uri: https://github.com/spro1/kubectl-resize-status/releases/download/v0.3.0/kubectl-resize_status_linux_amd64.tar.gz
+    sha256: ab31082622dbe11c462347bc37a815cd6313d2c27e1d714ea396c6463c33b231
+    bin: kubectl-resize_status
+  - selector:
+      matchLabels:
+        os: linux
+        arch: arm64
+    uri: https://github.com/spro1/kubectl-resize-status/releases/download/v0.3.0/kubectl-resize_status_linux_arm64.tar.gz
+    sha256: 5bff2d02e8d6b026929b5d74e5f4a017e7d6e71c38fc90207eb3ef7ad4047abe
+    bin: kubectl-resize_status
+  - selector:
+      matchLabels:
+        os: darwin
+        arch: amd64
+    uri: https://github.com/spro1/kubectl-resize-status/releases/download/v0.3.0/kubectl-resize_status_darwin_amd64.tar.gz
+    sha256: d25fdedc7d8e9b5ef0d8c5ed8bdf73d1ea41765f9716ba3ebe93987df521f444
+    bin: kubectl-resize_status
+  - selector:
+      matchLabels:
+        os: darwin
+        arch: arm64
+    uri: https://github.com/spro1/kubectl-resize-status/releases/download/v0.3.0/kubectl-resize_status_darwin_arm64.tar.gz
+    sha256: a5dfc115941084ce1708b8313afd708e9505895de15a98d4087cb7f3334e0466
+    bin: kubectl-resize_status
+  - selector:
+      matchLabels:
+        os: windows
+        arch: amd64
+    uri: https://github.com/spro1/kubectl-resize-status/releases/download/v0.3.0/kubectl-resize_status_windows_amd64.tar.gz
+    sha256: d3a248d6839d1a5681e0be3292e295ef532adbd4ab6f75cc3dede4d5171bb585
+    bin: kubectl-resize_status.exe
+  - selector:
+      matchLabels:
+        os: windows
+        arch: arm64
+    uri: https://github.com/spro1/kubectl-resize-status/releases/download/v0.3.0/kubectl-resize_status_windows_arm64.tar.gz
+    sha256: 428fa51ef5d082695af379eeea0ae8313b96613a9a904ff7c6ae113f6fba21fb
+    bin: kubectl-resize_status.exe
