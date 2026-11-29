@@ -103,6 +103,7 @@ func main() {
 			return render.List(cmd.OutOrStdout(), reps, output, now)
 		},
 	}
+	root.SetVersionTemplate("kubectl-resize-status {{.Version}}\n") // cobra would print just "kubectl"
 	flags.AddFlags(root.PersistentFlags())
 	root.PersistentFlags().StringVar(&from, "from", "", "Read a snapshot file (`kubectl get pods,nodes -A -o yaml`) instead of the cluster")
 	f := root.Flags()
