@@ -1,0 +1,39 @@
+name: release
+
+# Push a tag like v0.3.0 to publish the archives to the GitHub release and
+# point this repository's krew index (plugins/resize-status.yaml) at it.
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: write # create the release and update the krew manifest on main
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - run: go vet ./... && go test ./...
+      - run: hack/release.sh "$GITHUB_REF_NAME" # rejects tags that are not vX.Y.Z
+      - name: Attach archives to the GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
+            gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --verify-tag --title "$GITHUB_REF_NAME" --notes "Install guide: see README.md."
+          gh release upload "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --clobber dist/*.tar.gz
+      - name: Point the krew index (plugins/resize-status.yaml on main) at this release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          f=plugins/resize-status.yaml
+          # the file does not exist before the first release, so its sha is optional
+          sha=$(gh api "repos/$GITHUB_REPOSITORY/contents/$f?ref=main" --jq .sha 2>/dev/null || true)
+          gh api -X PUT "repos/$GITHUB_REPOSITORY/contents/$f" -f branch=main ${sha:+-f sha="$sha"} \
+            -f message="krew: resize-status $GITHUB_REF_NAME" -f content="$(base64 -w0 dist/resize-status.yaml)"
