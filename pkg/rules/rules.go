@@ -349,7 +349,10 @@ func Check(in Input) []Finding {
 				text := fmt.Sprintf("%s: %s lacks %s (would be Deferred)", f.Resource, nodeName, f.Lacks.String())
 				if len(f.Holders) > 0 {
 					var hs []string
-					for _, h := range f.Holders {
+					for i, h := range f.Holders {
+						if i == 3 { // explain shows the full list
+							break
+						}
 						hs = append(hs, fmt.Sprintf("%s/%s %s", h.Namespace, h.Pod, h.Request.String()))
 					}
 					text += "; largest requests: " + strings.Join(hs, ", ")

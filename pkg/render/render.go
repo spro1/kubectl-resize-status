@@ -129,8 +129,12 @@ func Explain(w io.Writer, r state.Report, fits []capacity.Fit, capErr error, now
 				fmt.Fprintf(w, "  ✗ %s lacks %s %s for this resize\n", r.Node, f.Lacks.String(), f.Resource)
 				fmt.Fprintf(w, "      allocatable %s, requested by other pods %s, this pod wants %s\n",
 					f.Allocatable.String(), f.Others.String(), f.Wants.String())
-				next = append(next, fmt.Sprintf("Free %s %s on %s, or lower the pod's total %s request to %s or less",
-					f.Lacks.String(), f.Resource, r.Node, f.Resource, f.Free.String()))
+				step := fmt.Sprintf("Free %s %s on %s", f.Lacks.String(), f.Resource, r.Node)
+				// only worth saying when the node has room for more than the pod already holds
+				if f.Free.Cmp(f.Holds) > 0 {
+					step += fmt.Sprintf(", or lower the pod's total %s request to %s or less", f.Resource, f.Free.String())
+				}
+				next = append(next, step)
 			default:
 				fmt.Fprintf(w, "  ✓ %s fits (pod wants %s, %s available to it)\n", f.Resource, f.Wants.String(), f.Free.String())
 			}

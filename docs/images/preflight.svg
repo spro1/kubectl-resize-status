@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="841" height="242" viewBox="0 0 841 242" role="img">
+<rect width="841" height="242" rx="8" fill="#0d1117"/>
+<circle cx="18" cy="17" r="5.5" fill="#ff5f56"/>
+<circle cx="34" cy="17" r="5.5" fill="#ffbd2e"/>
+<circle cx="50" cy="17" r="5.5" fill="#27c93f"/>
+<g font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,'Liberation Mono',monospace" font-size="13" xml:space="preserve">
+<text x="18" y="48" textLength="790.0" lengthAdjust="spacingAndGlyphs"><tspan fill="#7ee787" font-weight="700">$ </tspan><tspan fill="#ffffff" font-weight="700">kubectl resize-status preflight web-5b6c-q8r -n shop --cpu-request 3 --memory-limit 128Mi --check-</tspan></text>
+<text x="18" y="67" textLength="86.9" lengthAdjust="spacingAndGlyphs"><tspan fill="#ffffff" font-weight="700">    kubelet</tspan></text>
+<text x="18" y="86" textLength="387.1" lengthAdjust="spacingAndGlyphs"><tspan fill="#c9d1d9">Pod: shop/web-5b6c-q8r   Node: demo-control-plane</tspan></text>
+<text x="18" y="105" textLength="237.0" lengthAdjust="spacingAndGlyphs"><tspan fill="#c9d1d9">  </tspan><tspan fill="#3fb950" font-weight="700">✓</tspan><tspan fill="#c9d1d9"> only cpu and memory change</tspan></text>
+<text x="18" y="124" textLength="229.1" lengthAdjust="spacingAndGlyphs"><tspan fill="#c9d1d9">  </tspan><tspan fill="#3fb950" font-weight="700">✓</tspan><tspan fill="#c9d1d9"> QoS class stays Burstable</tspan></text>
+<text x="18" y="143" textLength="790.0" lengthAdjust="spacingAndGlyphs"><tspan fill="#c9d1d9">  </tspan><tspan fill="#d29922" font-weight="700">!</tspan><tspan fill="#c9d1d9"> app: memory limit shrinks 256Mi -&gt; 128Mi: the kubelet refuses this while usage is above the new </tspan></text>
+<text x="18" y="162" textLength="244.9" lengthAdjust="spacingAndGlyphs"><tspan fill="#c9d1d9">      limit (usage not checked)</tspan></text>
+<text x="18" y="181" textLength="805.8" lengthAdjust="spacingAndGlyphs"><tspan fill="#c9d1d9">  </tspan><tspan fill="#f85149" font-weight="700">✗</tspan><tspan fill="#c9d1d9"> cpu: demo-control-plane lacks 2750m (would be Deferred); largest requests: batch/report-gen-8c2xk </tspan></text>
+<text x="18" y="200" textLength="442.4" lengthAdjust="spacingAndGlyphs"><tspan fill="#c9d1d9">      3600m, batch/etl-tmp-9x 1200m, shop/api-7d9f-x2k 1</tspan></text>
+<text x="18" y="219" textLength="205.4" lengthAdjust="spacingAndGlyphs"><tspan fill="#ffffff" font-weight="700">Verdict: would be DEFERRED</tspan></text>
+</g>
+</svg>

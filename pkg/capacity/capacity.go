@@ -21,6 +21,7 @@ type Fit struct {
 	Allocatable resource.Quantity
 	Others      resource.Quantity // requested by the other pods on the node
 	Wants       resource.Quantity // this pod's desired total request
+	Holds       resource.Quantity // what the kubelet has allocated to this pod now
 	Free        resource.Quantity // Allocatable - Others; may be negative
 	Lacks       resource.Quantity // Wants - Free; > 0 means it does not fit
 	ExceedsNode bool              // Wants > Allocatable: can never fit on this node
@@ -38,7 +39,7 @@ func Check(pod *corev1.Pod, node *corev1.Node, podsOnNode []corev1.Pod) []Fit {
 	}
 	var fits []Fit
 	for _, name := range []corev1.ResourceName{corev1.ResourceCPU, corev1.ResourceMemory} {
-		f := Fit{Resource: name, Allocatable: node.Status.Allocatable[name], Wants: wants[name]}
+		f := Fit{Resource: name, Allocatable: node.Status.Allocatable[name], Wants: wants[name], Holds: allocated(pod)[name]}
 		f.Others = *resource.NewQuantity(0, f.Allocatable.Format)
 		for i := range podsOnNode {
 			p := &podsOnNode[i]

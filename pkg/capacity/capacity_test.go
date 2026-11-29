@@ -46,6 +46,9 @@ func TestCheck(t *testing.T) {
 	if got := cpu.Others.String(); got != "14600m" {
 		t.Errorf("others = %s, want 14600m", got)
 	}
+	if got := cpu.Holds.String(); got != "2" {
+		t.Errorf("holds = %s, want 2", got)
+	}
 	if got := cpu.Lacks.String(); got != "600m" {
 		t.Errorf("lacks = %s, want 600m", got)
 	}

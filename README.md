@@ -1,23 +1,53 @@
+<div align="center">
+
 # kubectl resize-status
 
-A read-only kubectl plugin that shows why an in-place pod resize has not been applied.
+**See why an in-place pod resize has not been applied, and check a resize before you request it.**
 
-In-place pod resize is GA since Kubernetes v1.35, but its status is spread over pod conditions
-(`PodResizePending`, `PodResizeInProgress`) and three places for the values: the spec (desired),
-`allocatedResources` (admitted by the kubelet) and `containerStatuses[].resources` (applied).
-`kubectl get pods` shows none of it. This plugin puts it in one view and works out the reason.
+[![CI](https://github.com/spro1/kubectl-resize-status/actions/workflows/ci.yaml/badge.svg)](.github/workflows/ci.yaml)
+[![Release](https://img.shields.io/github/v/release/spro1/kubectl-resize-status)](https://github.com/spro1/kubectl-resize-status/releases/latest)
+[![Kubernetes](https://img.shields.io/badge/Kubernetes-tested%201.35%20%7C%201.36-326CE5?logo=kubernetes&logoColor=white)](docs/architecture.md#kubernetes-versions)
+[![Read-only](https://img.shields.io/badge/cluster%20access-read--only-2ea44f)](#permissions)
+[![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
+[![i18n](https://img.shields.io/badge/lang-English%20%7C%20%ED%95%9C%EA%B5%AD%EC%96%B4-8A2BE2)](README.ko.md)
 
-- Lists every pod with an unfinished resize, cluster-wide.
-- Explains one pod: desired, allocated and applied values side by side, how much the node lacks,
-  and which pods hold that capacity.
-- Predicts, before you request a resize, whether it would be accepted, deferred or infeasible.
-- Never resizes anything and installs nothing in the cluster.
+[Why](#why) ·
+[Install](#install) ·
+[Usage](#usage) ·
+[Verdicts](#verdicts) ·
+[How it works](#how-it-works) ·
+[Docs](#documentation) ·
+[한국어](README.ko.md)
 
-Needs Kubernetes v1.33 or newer.
+<img src="docs/images/list.svg" alt="kubectl resize-status -A lists three pods: one Infeasible, one with an Error, one Deferred" width="100%">
+
+</div>
+
+---
+
+## Why
+
+In-place pod resize is GA since Kubernetes v1.35. VPA (`InPlaceOrRecreate`) and resize operators
+use it, and "I changed the size but nothing happened" has become a routine question. Answering it
+by hand is tedious:
+
+- `kubectl get pods` has no column for resize state.
+- The state is spread over two pod conditions, `PodResizePending` and `PodResizeInProgress`.
+- The values live in three places: the spec (desired), `allocatedResources` (admitted by the
+  kubelet) and `containerStatuses[].resources` (applied to the running container).
+- "Deferred" means "the node is full right now", but how much is missing and who holds it is
+  left for you to add up.
+- Nothing tells you beforehand whether a resize will go through.
+
+`resize-status` puts this in one view, works out the reason, and predicts the outcome of a resize
+you have not requested yet. It never resizes anything and installs nothing in the cluster.
 
 ## Install
 
-The plugin is served from this repository's own [krew index](https://krew.sigs.k8s.io/docs/user-guide/custom-indexes/)
+Needs Kubernetes v1.33 or newer (tested on v1.35 and v1.36).
+
+With [krew](https://krew.sigs.k8s.io/), from this repository's own
+[index](https://krew.sigs.k8s.io/docs/user-guide/custom-indexes/)
 ([`plugins/resize-status.yaml`](plugins/resize-status.yaml), updated by every release):
 
 ```sh
@@ -27,25 +57,30 @@ kubectl resize-status --version
 # later: kubectl krew upgrade
 ```
 
-Or download an archive for your OS and architecture from the
-[latest release](https://github.com/spro1/kubectl-resize-status/releases/latest) and put
-`kubectl-resize_status` on your `PATH`.
+<details>
+<summary>Without krew</summary>
 
-Or build it: `go build -o kubectl-resize_status ./cmd/kubectl-resize_status` and put it on your `PATH`.
+Download the archive for your OS and architecture from the
+[latest release](https://github.com/spro1/kubectl-resize-status/releases/latest), unpack it and put
+`kubectl-resize_status` on your `PATH`. Or build it:
+
+```sh
+go build -o kubectl-resize_status ./cmd/kubectl-resize_status
+```
+</details>
 
 ## Usage
 
+All images below are real output from a kind v1.35 cluster.
+
 ### List unfinished resizes
 
-```console
-$ kubectl resize-status -A
-NAMESPACE  POD         CONTAINER  RESOURCE      DESIRED  APPLIED  STATE       REASON      AGE
-shop       api-7d9f    app        cpu request   4        100m     Pending     Deferred    14m
-batch      etl-0       worker     cpu request   16       100m     Pending     Infeasible  2h
-ml         infer-5c    server     memory limit  40Mi     200Mi    InProgress  -           3m
-
-3 pod(s) with unfinished resizes (2 Pending, 1 InProgress)
+```sh
+kubectl resize-status -A
 ```
+
+Only pods with an unfinished resize are listed, one row per value that differs. A cluster with
+nothing pending answers `No unfinished resizes found.`
 
 | Flag | Meaning |
 |---|---|
@@ -55,74 +90,95 @@ ml         infer-5c    server     memory limit  40Mi     200Mi    InProgress  - 
 | `--older-than 10m` | Only resizes unfinished for at least this long |
 | `--all` | Include pods with no unfinished resize |
 | `-o json\|yaml\|wide` | Output format; `wide` adds the allocated value, node and kubelet message |
-| `--exit-code` | Exit with 1 if any pod in scope has an unfinished resize |
+| `--exit-code` | Exit with 1 if any pod in scope has an unfinished resize (for scripts and CI) |
+
+| State | Meaning |
+|---|---|
+| `Pending` / `Deferred` | The kubelet accepted the request but the node has no room now. It retries by itself |
+| `Pending` / `Infeasible` | The kubelet will never apply it on this node |
+| `InProgress` | The kubelet is applying it |
+| `Error` | The kubelet tried and failed, for example a memory limit below current usage |
+| `NotObserved` | The kubelet has not seen the latest spec yet |
 
 ### Explain one pod
 
-```console
-$ kubectl resize-status explain api-7d9f -n shop
-Pod:      shop/api-7d9f   Node: worker-3   QoS: Burstable
-State:    Pending (Deferred) for 14m
-Message:  Node didn't have enough resource: cpu, requested: 4000, used: 6050, capacity: 8000
-
-CONTAINER  RESOURCE        DESIRED  ALLOCATED  APPLIED  POLICY
-app        cpu request     4        100m       100m     NotRequired
-app        memory request  20Mi     20Mi       20Mi     NotRequired
-
-Why (estimated by this plugin, not reported by the kubelet)
-  ✗ worker-3 lacks 2050m cpu for this resize
-      allocatable 8, requested by other pods 6050m, this pod wants 4
-  ✓ memory fits (pod wants 20Mi, 7650744Ki available to it)
-
-Largest cpu requests on worker-3 (priority not higher than this pod)
-  batch/report-gen  cpu 4800m  priority 0
-
-Next steps
-  • Free 2050m cpu on worker-3, or lower the pod's total cpu request to 1950m or less
+```sh
+kubectl resize-status explain api-7d9f-x2k -n shop
 ```
 
-`Message` is the kubelet's own text, passed through untouched. Everything under `Why` is the
-plugin's estimate; when the two disagree, the output says so and the kubelet wins.
+<img src="docs/images/explain.svg" alt="explain shows desired, allocated and applied values, that the node lacks 3 cpu, and which pods hold the capacity" width="100%">
+
+`Message` is the kubelet's own text, passed through untouched. Everything under `Why` is this
+plugin's estimate, and is labelled as such. When the two disagree the output says so and the
+kubelet wins.
 
 ### Preflight: check before you resize
 
-```console
-$ kubectl resize-status preflight api-7d9f -n shop -c app --cpu-request 4 --memory-limit 40Mi
-Pod: shop/api-7d9f   Node: worker-3
-  ✓ only cpu and memory change
-  ✓ QoS class stays Burstable
-  ! app: memory limit shrinks 200Mi -> 40Mi: the kubelet refuses this while usage is above the new limit (usage not checked)
-  ✗ cpu: worker-3 lacks 2050m (would be Deferred); largest requests: batch/report-gen 4800m
-Verdict: would be DEFERRED
+```sh
+kubectl resize-status preflight web-5b6c-q8r -n shop --cpu-request 3 --memory-limit 128Mi
+kubectl resize-status preflight -f deployment.yaml
 ```
 
-- `--cpu-request`, `--cpu-limit`, `--memory-request`, `--memory-limit` set the proposed values.
-- `--pod-level` targets pod-level resources (`spec.resources`) instead of a container.
-- `-f MANIFEST` compares a Pod, Deployment, StatefulSet, DaemonSet or ReplicaSet manifest with
-  the pods it selects that are running now.
-- `--check-kubelet` also reads the node's kubelet configuration, which is where the CPU manager,
-  Memory manager and swap settings live. Without it those checks are reported as "not checked".
-- When a memory limit shrinks and the Metrics API is available, current usage is compared with
-  the new limit: below usage means the kubelet would refuse it.
-- Exits with 1 when a resize would be rejected, refused, infeasible or deferred, so it can gate a pull request.
+<img src="docs/images/preflight.svg" alt="preflight predicts the resize would be Deferred because the node lacks 2750m cpu" width="100%">
 
-| Verdict | Meaning |
+| Flag | Meaning |
 |---|---|
-| ACCEPTED | Nothing found that stops the resize |
-| DEFERRED | The node is full now; the kubelet retries when capacity frees up |
-| REFUSED | The API server accepts it, the kubelet does not apply it (memory limit below current usage) |
-| INFEASIBLE | Can never work on this node (beyond allocatable, or a static CPU/Memory manager with a Guaranteed pod) |
-| REJECTED | The API server refuses the request (QoS class change, removed limit, request above limit, ...) |
+| `--cpu-request`, `--cpu-limit`, `--memory-request`, `--memory-limit` | The proposed values |
+| `-c NAME` | Container to resize. Optional when the pod has one container |
+| `--pod-level` | Resize pod-level resources (`spec.resources`) instead of a container |
+| `-f MANIFEST` | Compare a Pod, Deployment, StatefulSet, DaemonSet or ReplicaSet manifest with the pods it selects that are running now |
+| `--check-kubelet` | Also read the node's kubelet configuration (CPU manager, Memory manager, swap). Needs `get` on `nodes/proxy` |
+
+When a memory limit shrinks and the Metrics API is available, current usage is compared with the
+new limit. `preflight` exits with 1 unless the verdict is ACCEPTED, so it can gate a pull request.
 
 ### Offline snapshots
 
-Every command accepts `--from FILE` and then reads a snapshot instead of the cluster:
+Every command accepts `--from FILE` and then reads a snapshot instead of the cluster. Useful when
+you cannot reach the cluster yourself:
 
 ```sh
 kubectl get pods,nodes -A -o yaml > snapshot.yaml
 kubectl resize-status --from snapshot.yaml
-kubectl resize-status explain api-7d9f --from snapshot.yaml
+kubectl resize-status explain api-7d9f-x2k --from snapshot.yaml
 ```
+
+## Verdicts
+
+What `preflight` can answer, and what would happen if you requested the resize anyway:
+
+| Verdict | Meaning | Exit |
+|---|---|---|
+| ACCEPTED | Nothing found that stops the resize. Warnings and unchecked items are listed | 0 |
+| DEFERRED | The node is full now; the kubelet retries when capacity frees up | 1 |
+| REFUSED | The API server accepts it but the kubelet does not apply it (memory limit below current usage) | 1 |
+| INFEASIBLE | Can never work on this node: beyond allocatable, or a static CPU/Memory manager with a Guaranteed pod | 1 |
+| REJECTED | The API server refuses the request: QoS class change, removed limit, request above limit, and so on | 1 |
+
+Each rule, and how it was checked against a real kubelet, is in [docs/rules.md](docs/rules.md).
+
+## How it works
+
+```mermaid
+flowchart LR
+  A[Cluster API<br>or snapshot file] --> B[state<br>conditions to a state]
+  A --> C[capacity<br>what fits on the node]
+  B --> D[list / explain]
+  C --> D
+  A --> E[rules<br>preflight checks]
+  C --> E
+  E --> F[verdict]
+```
+
+- **State** comes from the condition `type` and `reason` only. Kubelet messages are shown but
+  never parsed, because their wording changes between versions.
+- **Capacity** counts other pods by what the kubelet has allocated to them, which is how the
+  kubelet itself admits a resize. In testing the result matched the `used:` figure in the
+  kubelet's own message.
+- **Rules** are pure functions over the Pod and Node objects, so every one of them has a test
+  that needs no cluster.
+
+More in [docs/architecture.md](docs/architecture.md).
 
 ## How it compares
 
@@ -130,8 +186,9 @@ kubectl resize-status explain api-7d9f --from snapshot.yaml
 |---|---|---|
 | [`attune`](https://github.com/kubernetes-sigs/krew-index/blob/master/plugins/attune.yaml) | Policies, savings and resize history of the Attune operator | Needs that operator installed. `resize-status` reads only the core Pod and Node API |
 | [`kubectl-resize`](https://github.com/maxcao13/kubectl-resize) | Shorter syntax to **perform** a resize | Performs resizes; `resize-status` never changes anything and diagnoses the result |
-| `kubectl-usage`, `vpa-recommendation` | Recommend sizes from usage or VPA | Say what size to ask for, not why a resize is stuck |
-| `why-pending`, `can-schedule` | Diagnose scheduling of new pods | Stop at scheduling; resizing a running pod is out of their scope |
+| `vpa-recommendation`, `kubectl-usage` | Recommend sizes from VPA or usage | Say what size to ask for, not why a resize is stuck |
+| `resource-capacity`, `view-allocations` | Requests, limits and utilization per node or pod | Show current allocation; they do not read resize conditions |
+| `why-pending`, `can-schedule` | Diagnose scheduling of new pods | Stop at scheduling; resizing a running pod is decided by the kubelet, not the scheduler |
 
 Not goals: performing resizes, recommending sizes, integrating with a specific operator.
 
@@ -150,24 +207,21 @@ No write access is used.
 
 - The kubelet's CPU manager, Memory manager and swap settings are not in the Pod API. Without
   `--check-kubelet` the plugin tells you what it could not check instead of guessing.
-- Tested on Kubernetes v1.35 and v1.36. From v1.36 the API server rejects a request above node
-  allocatable outright, where v1.35 leaves it Pending as Infeasible.
-- The capacity estimate counts other pods by what the kubelet allocated to them. If the kubelet
-  disagrees with the estimate, its message is shown and takes precedence.
+- The capacity estimate is an estimate. If the kubelet disagrees, its message is shown and takes
+  precedence.
+- Behaviour differs between Kubernetes versions; see
+  [docs/architecture.md](docs/architecture.md#kubernetes-versions).
+- Not yet verified on a real cluster: the Static Memory manager, `LimitedSwap` nodes, Windows
+  nodes, and clusters with very many pods.
 
-## Development
+## Documentation
 
-```sh
-go test ./...          # unit tests
-go test ./pkg/render -update   # rewrite the output golden files after an intended change
-hack/e2e.sh            # Infeasible, Deferred and memory-shrink scenarios on kind v1.35 (needs Docker)
-IMAGE=kindest/node:v1.36.4 hack/e2e.sh   # the same on another Kubernetes version
-hack/release.sh v0.3.0 # archives for 6 platforms and the krew manifest in dist/
-```
-
-Pushing a `vX.Y.Z` tag runs the release workflow, which attaches the archives to the GitHub release
-and points `plugins/resize-status.yaml` on `main` at them.
+| | |
+|---|---|
+| [docs/architecture.md](docs/architecture.md) | Where the data comes from, how state and capacity are computed, package layout, version differences |
+| [docs/rules.md](docs/rules.md) | Every preflight rule: what it checks, the result, and how it was verified |
+| [docs/development.md](docs/development.md) | Tests, the kind scenarios, regenerating images and golden files, releasing |
 
 ## License
 
-Apache-2.0
+[Apache-2.0](LICENSE)
