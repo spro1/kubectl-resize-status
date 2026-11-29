@@ -3,7 +3,7 @@ kind: Plugin
 metadata:
   name: resize-status
 spec:
-  version: v0.3.0
+  version: v0.4.0
   homepage: https://github.com/spro1/kubectl-resize-status
   shortDescription: Show why an in-place pod resize is not applied
   description: |
@@ -23,41 +23,41 @@ spec:
       matchLabels:
         os: linux
         arch: amd64
-    uri: https://github.com/spro1/kubectl-resize-status/releases/download/v0.3.0/kubectl-resize_status_linux_amd64.tar.gz
-    sha256: ab31082622dbe11c462347bc37a815cd6313d2c27e1d714ea396c6463c33b231
+    uri: https://github.com/spro1/kubectl-resize-status/releases/download/v0.4.0/kubectl-resize_status_linux_amd64.tar.gz
+    sha256: a36b3e9113b4bc846f34fd9b0b2132053984c732c71dcb796f0f674917f8013c
     bin: kubectl-resize_status
   - selector:
       matchLabels:
         os: linux
         arch: arm64
-    uri: https://github.com/spro1/kubectl-resize-status/releases/download/v0.3.0/kubectl-resize_status_linux_arm64.tar.gz
-    sha256: 5bff2d02e8d6b026929b5d74e5f4a017e7d6e71c38fc90207eb3ef7ad4047abe
+    uri: https://github.com/spro1/kubectl-resize-status/releases/download/v0.4.0/kubectl-resize_status_linux_arm64.tar.gz
+    sha256: b42913fd93d9d48fae89132d3382a4b64f7a99ab25b7c5a8bf960cfb9c848b95
     bin: kubectl-resize_status
   - selector:
       matchLabels:
         os: darwin
         arch: amd64
-    uri: https://github.com/spro1/kubectl-resize-status/releases/download/v0.3.0/kubectl-resize_status_darwin_amd64.tar.gz
-    sha256: d25fdedc7d8e9b5ef0d8c5ed8bdf73d1ea41765f9716ba3ebe93987df521f444
+    uri: https://github.com/spro1/kubectl-resize-status/releases/download/v0.4.0/kubectl-resize_status_darwin_amd64.tar.gz
+    sha256: 4271d2b875928dd1fac59d13fc859125b37720855764f63ea6f171dcaed427d0
     bin: kubectl-resize_status
   - selector:
       matchLabels:
         os: darwin
         arch: arm64
-    uri: https://github.com/spro1/kubectl-resize-status/releases/download/v0.3.0/kubectl-resize_status_darwin_arm64.tar.gz
-    sha256: a5dfc115941084ce1708b8313afd708e9505895de15a98d4087cb7f3334e0466
+    uri: https://github.com/spro1/kubectl-resize-status/releases/download/v0.4.0/kubectl-resize_status_darwin_arm64.tar.gz
+    sha256: aad31c63d87519e9a5c52da00a50afda017674871b0e93719e0630674ed4e30a
     bin: kubectl-resize_status
   - selector:
       matchLabels:
         os: windows
         arch: amd64
-    uri: https://github.com/spro1/kubectl-resize-status/releases/download/v0.3.0/kubectl-resize_status_windows_amd64.tar.gz
-    sha256: d3a248d6839d1a5681e0be3292e295ef532adbd4ab6f75cc3dede4d5171bb585
+    uri: https://github.com/spro1/kubectl-resize-status/releases/download/v0.4.0/kubectl-resize_status_windows_amd64.tar.gz
+    sha256: 828c9aa060831ab09386f4fdf6544b6ac991c18562e36416aef0d6fc61ad2d31
     bin: kubectl-resize_status.exe
   - selector:
       matchLabels:
         os: windows
         arch: arm64
-    uri: https://github.com/spro1/kubectl-resize-status/releases/download/v0.3.0/kubectl-resize_status_windows_arm64.tar.gz
-    sha256: 428fa51ef5d082695af379eeea0ae8313b96613a9a904ff7c6ae113f6fba21fb
+    uri: https://github.com/spro1/kubectl-resize-status/releases/download/v0.4.0/kubectl-resize_status_windows_arm64.tar.gz
+    sha256: d68a064a99c33f56219a669af753c32bebc306b4fc2f067f6b08362b4ac15863
     bin: kubectl-resize_status.exe
