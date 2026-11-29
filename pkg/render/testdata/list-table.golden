@@ -1,0 +1,9 @@
+NAMESPACE  POD       CONTAINER  RESOURCE        DESIRED  APPLIED  STATE        REASON      AGE
+shop       api-7d9f  app        cpu request     2        1        Pending      Deferred    14m
+shop       api-7d9f  app        memory request  4Gi      2Gi      Pending      Deferred    14m
+batch      etl-0     worker     memory request  64Gi     8Gi      Pending      Infeasible  120m
+ml         infer-5c  server     memory limit    6Gi      8Gi      Error        Error       3m
+web        front-1   -          -               -        -        NotObserved  -           -
+web        front-2   app        cpu request     1        1        Done         -           -
+
+4 pod(s) with unfinished resizes (2 Pending, 1 Error, 1 NotObserved)

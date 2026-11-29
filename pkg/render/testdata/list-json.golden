@@ -1,0 +1,110 @@
+[
+  {
+    "namespace": "shop",
+    "pod": "api-7d9f",
+    "node": "worker-3",
+    "qos": "Burstable",
+    "state": "Pending",
+    "reason": "Deferred",
+    "message": "Node didn't have enough resource: cpu",
+    "since": "2026-11-29T11:46:00Z",
+    "resources": [
+      {
+        "container": "app",
+        "resource": "cpu request",
+        "desired": "2",
+        "allocated": "1",
+        "applied": "1",
+        "policy": "NotRequired",
+        "unfinished": true
+      },
+      {
+        "container": "app",
+        "resource": "memory request",
+        "desired": "4Gi",
+        "allocated": "2Gi",
+        "applied": "2Gi",
+        "policy": "RestartContainer",
+        "unfinished": true
+      },
+      {
+        "container": "app",
+        "resource": "memory limit",
+        "desired": "8Gi",
+        "allocated": "-",
+        "applied": "8Gi",
+        "policy": "RestartContainer",
+        "unfinished": false
+      }
+    ]
+  },
+  {
+    "namespace": "batch",
+    "pod": "etl-0",
+    "node": "worker-1",
+    "qos": "Burstable",
+    "state": "Pending",
+    "reason": "Infeasible",
+    "message": "Node didn't have enough capacity: memory",
+    "since": "2026-11-29T10:00:00Z",
+    "resources": [
+      {
+        "container": "worker",
+        "resource": "memory request",
+        "desired": "64Gi",
+        "allocated": "8Gi",
+        "applied": "8Gi",
+        "policy": "NotRequired",
+        "unfinished": true
+      }
+    ]
+  },
+  {
+    "namespace": "ml",
+    "pod": "infer-5c",
+    "node": "worker-2",
+    "qos": "Burstable",
+    "state": "Error",
+    "reason": "Error",
+    "message": "cannot decrease memory limits",
+    "since": "2026-11-29T11:57:00Z",
+    "resources": [
+      {
+        "container": "server",
+        "resource": "memory limit",
+        "desired": "6Gi",
+        "allocated": "-",
+        "applied": "8Gi",
+        "policy": "NotRequired",
+        "unfinished": true
+      }
+    ]
+  },
+  {
+    "namespace": "web",
+    "pod": "front-1",
+    "node": "",
+    "qos": "",
+    "state": "NotObserved",
+    "message": "kubelet has not observed the latest spec (generation 3, observed 2)",
+    "resources": null
+  },
+  {
+    "namespace": "web",
+    "pod": "front-2",
+    "node": "worker-2",
+    "qos": "Guaranteed",
+    "state": "Done",
+    "resources": [
+      {
+        "container": "app",
+        "resource": "cpu request",
+        "desired": "1",
+        "allocated": "1",
+        "applied": "1",
+        "policy": "NotRequired",
+        "unfinished": false
+      }
+    ]
+  }
+]

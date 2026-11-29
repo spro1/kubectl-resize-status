@@ -13,6 +13,7 @@ import (
 	"k8s.io/kubectl/pkg/util/qos"
 
 	"github.com/spro1/kubectl-resize-status/pkg/capacity"
+	"github.com/spro1/kubectl-resize-status/pkg/collect"
 )
 
 type Level int
@@ -23,6 +24,7 @@ const (
 	Unknown
 	Warn
 	Deferred
+	Refused // accepted by the API server, then not applied by the kubelet
 	Infeasible
 	Rejected
 )
@@ -39,6 +41,8 @@ type Input struct {
 	Node     *corev1.Node // nil when unknown; NodeErr says why
 	NodePods []corev1.Pod
 	NodeErr  error
+	Kubelet  *collect.KubeletConfig       // nil when not read
+	Usage    map[string]resource.Quantity // memory in use per container; nil when not read
 }
 
 const podLevel = "pod-level"
@@ -216,6 +220,10 @@ func Check(in Input) []Finding {
 		add(Rejected, "Windows pods do not support in-place resize")
 	}
 
+	if nodeName == "" {
+		add(Unknown, "pod is not assigned to a node yet; node checks are skipped")
+	}
+
 	chs := changes(cur, des)
 	pending := helpers.IsPodResizeDeferred(cur) || helpers.IsPodResizeInfeasible(cur)
 	if len(chs) == 0 && !pending {
@@ -271,9 +279,15 @@ func Check(in Input) []Finding {
 			}
 		}
 		// Shrinking a memory limit without a restart is refused while usage is above the new limit.
-		if c.name == corev1.ResourceMemory && c.kind == "limit" && c.old != nil && c.new.Cmp(*c.old) < 0 && c.policy != corev1.RestartContainer {
-			// shortcut: usage is not read from the Metrics API, upgrade when users want the comparison done for them
-			add(Warn, "%s shrinks %s -> %s: the kubelet refuses this while usage is above the new limit (usage not checked)", c, c.old, c.new)
+		if from := shrinksFrom(cur, c); from != nil && c.policy != corev1.RestartContainer {
+			switch used, ok := in.Usage[c.owner]; {
+			case !ok:
+				add(Warn, "%s shrinks %s -> %s: the kubelet refuses this while usage is above the new limit (usage not checked)", c, from, c.new)
+			case used.Cmp(*c.new) > 0:
+				add(Refused, "%s shrinks %s -> %s but the container uses %s: the kubelet refuses a limit below current usage", c, from, c.new, used.String())
+			default:
+				add(OK, "%s shrinks %s -> %s; current usage %s is below it", c, from, c.new, used.String())
+			}
 		}
 	}
 	// A request above its limit is invalid.
@@ -282,15 +296,30 @@ func Check(in Input) []Finding {
 	}
 
 	// Static CPU / Memory manager: invisible in the Pod API, so say what we could not check.
+	// Verified on v1.35: with a static policy the kubelet answers Infeasible for every Guaranteed pod,
+	// whichever resource changes and whether or not the pod holds exclusive CPUs.
 	if after == corev1.PodQOSGuaranteed {
-		add(Unknown, "pod is Guaranteed: if %s uses the static CPU or Memory manager policy this resize is Infeasible (kubelet config not checked)", orNode(nodeName))
+		switch {
+		case in.Kubelet == nil:
+			add(Unknown, "pod is Guaranteed: if %s uses the static CPU or Memory manager policy this resize is Infeasible (kubelet config not checked; see --check-kubelet)", orNode(nodeName))
+		case in.Kubelet.CPUManagerPolicy == "static":
+			add(Infeasible, "%s uses the static CPU manager, which makes any resize of a Guaranteed pod Infeasible", nodeName)
+		case strings.EqualFold(in.Kubelet.MemoryManagerPolicy, "Static"):
+			add(Infeasible, "%s uses the Static Memory manager, which makes any resize of a Guaranteed pod Infeasible", nodeName)
+		}
 	}
-	// Swap: memory can only be resized with RestartContainer when the pod uses swap.
+	// A node that merely has swap space says nothing: the kubelet default is NoSwap.
 	if in.Node != nil && in.Node.Status.NodeInfo.Swap != nil && in.Node.Status.NodeInfo.Swap.Capacity != nil &&
 		*in.Node.Status.NodeInfo.Swap.Capacity > 0 && after == corev1.PodQOSBurstable {
 		for _, c := range chs {
-			if c.name == corev1.ResourceMemory && c.new != nil && c.policy != corev1.RestartContainer {
-				add(Warn, "%s: %s has swap; if this pod can use swap, memory is only resizable with resizePolicy RestartContainer", c, nodeName)
+			if c.name != corev1.ResourceMemory || c.new == nil || c.policy == corev1.RestartContainer {
+				continue
+			}
+			switch {
+			case in.Kubelet == nil:
+				add(Unknown, "%s: %s has swap space; if its kubelet uses LimitedSwap, memory is only resizable with resizePolicy RestartContainer (kubelet config not checked; see --check-kubelet)", c, nodeName)
+			case in.Kubelet.MemorySwap.SwapBehavior == "LimitedSwap":
+				add(Warn, "%s: %s uses LimitedSwap; if this pod has swap, memory is only resizable with resizePolicy RestartContainer", c, nodeName)
 			}
 		}
 	}
@@ -308,14 +337,13 @@ func Check(in Input) []Finding {
 		add(OK, "requests do not grow; no extra node capacity is needed")
 	case in.Node == nil && in.NodeErr != nil:
 		add(Unknown, "node capacity not checked: %v", in.NodeErr)
-	case in.Node == nil:
-		add(Unknown, "node capacity not checked: pod is not assigned to a node")
+	case in.Node == nil: // unscheduled; already reported above
 	default:
 		for _, f := range capacity.Check(des, in.Node, in.NodePods) {
 			switch {
 			case !grows[f.Resource]:
 			case f.ExceedsNode:
-				add(Infeasible, "%s: pod wants %s but %s has only %s allocatable (would be Infeasible)",
+				add(Infeasible, "%s: pod wants %s but %s has only %s allocatable (would be Infeasible; API servers from v1.36 reject it outright)",
 					f.Resource, f.Wants.String(), nodeName, f.Allocatable.String())
 			case f.Lacks.Sign() > 0:
 				text := fmt.Sprintf("%s: %s lacks %s (would be Deferred)", f.Resource, nodeName, f.Lacks.String())
@@ -359,6 +387,40 @@ func overLimit(pod *corev1.Pod) string {
 	return ""
 }
 
+// ShrinksMemoryLimit reports whether the proposal lowers any memory limit, which is when usage matters.
+func ShrinksMemoryLimit(cur, des *corev1.Pod) bool {
+	for _, c := range changes(cur, des) {
+		if shrinksFrom(cur, c) != nil {
+			return true
+		}
+	}
+	return false
+}
+
+// shrinksFrom returns the memory limit a change shrinks from, or nil if it is not a memory limit
+// shrink. The baseline is the limit the container runs with now: when an earlier shrink is still
+// unapplied the spec already holds a lower value, and comparing with that would hide the shrink.
+func shrinksFrom(cur *corev1.Pod, c change) *resource.Quantity {
+	if c.name != corev1.ResourceMemory || c.kind != "limit" || c.new == nil {
+		return nil
+	}
+	from := c.old
+	for _, list := range [][]corev1.ContainerStatus{cur.Status.InitContainerStatuses, cur.Status.ContainerStatuses} {
+		for _, st := range list {
+			if st.Name != c.owner || st.Resources == nil {
+				continue
+			}
+			if applied, ok := st.Resources.Limits[corev1.ResourceMemory]; ok && (from == nil || applied.Cmp(*from) > 0) {
+				from = &applied
+			}
+		}
+	}
+	if from == nil || c.new.Cmp(*from) >= 0 {
+		return nil
+	}
+	return from
+}
+
 func orNode(name string) string {
 	if name == "" {
 		return "the node"
@@ -379,6 +441,8 @@ func Verdict(fs []Finding) (text string, ok bool) {
 		return "would be REJECTED", false
 	case Infeasible:
 		return "would be INFEASIBLE", false
+	case Refused:
+		return "would be REFUSED by the kubelet", false
 	case Deferred:
 		return "would be DEFERRED", false
 	case Warn:

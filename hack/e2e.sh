@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Integration scenarios on kind v1.35: Infeasible, Deferred, memory limit shrink (design §8).
-# Usage: hack/e2e.sh          (KEEP=1 keeps the cluster for inspection)
+# Integration scenarios on kind: Infeasible, Deferred, memory limit shrink.
+# Usage: hack/e2e.sh          (KEEP=1 keeps the cluster; IMAGE=kindest/node:v1.36.4 picks another version)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -10,7 +10,7 @@ CTX=kind-$CLUSTER
 BIN=bin/kubectl-resize_status
 
 go build -o "$BIN" ./cmd/kubectl-resize_status
-kind get clusters | grep -qx "$CLUSTER" || kind create cluster --name "$CLUSTER" --image kindest/node:v1.35.0
+kind get clusters | grep -qx "$CLUSTER" || kind create cluster --name "$CLUSTER" --image "${IMAGE:-kindest/node:v1.35.0}"
 [ "${KEEP:-}" ] || trap 'kind delete cluster --name "$CLUSTER"' EXIT
 
 k() { kubectl --context "$CTX" "$@"; }
@@ -66,6 +66,8 @@ expect() { # description, grep pattern, plugin args...
 
 k delete ns "$NS" --ignore-not-found >/dev/null
 k create ns "$NS" >/dev/null
+# on a cluster created seconds ago the default service account may not exist yet, and pods are refused without it
+until k -n "$NS" get serviceaccount default >/dev/null 2>&1; do sleep 1; done
 # shortcut: assumes whole-core allocatable, which is what kind nodes report
 ALLOC=$(( $(k get node "$CLUSTER-control-plane" -o jsonpath='{.status.allocatable.cpu}') * 1000 ))
 
@@ -93,17 +95,23 @@ if plugin preflight quiet -n "$NS" --cpu-request "$((ALLOC * 2))m" >/dev/null; t
 echo "ok   preflight exit codes"
 
 resize deferred   "{\"spec\":{\"containers\":[{\"name\":\"app\",\"resources\":{\"requests\":{\"cpu\":\"$((ALLOC / 2))m\"}}}]}}"
-resize infeasible "{\"spec\":{\"containers\":[{\"name\":\"app\",\"resources\":{\"requests\":{\"cpu\":\"$((ALLOC * 2))m\"}}}]}}"
+# Up to v1.35 the kubelet marks a request above node allocatable Infeasible; from v1.36 the API server rejects it.
+INFEASIBLE=1
+if ! resize infeasible "{\"spec\":{\"containers\":[{\"name\":\"app\",\"resources\":{\"requests\":{\"cpu\":\"$((ALLOC * 2))m\"}}}]}}" 2>"$TMP/err"; then
+  grep -q "enough allocatable resources" "$TMP/err" || { cat "$TMP/err"; exit 1; }
+  INFEASIBLE=
+  echo "ok   oversized resize rejected by the API server (v1.36+), as preflight predicted"
+fi
 resize shrink     '{"spec":{"containers":[{"name":"app","resources":{"limits":{"memory":"40Mi"}}}]}}'
 
 expect "list: Deferred"            'deferred +app +cpu request .* Pending +Deferred'     -n "$NS"
-expect "list: Infeasible"          'infeasible +app +cpu request .* Pending +Infeasible' -n "$NS"
+[ "$INFEASIBLE" ] && expect "list: Infeasible"          'infeasible +app +cpu request .* Pending +Infeasible' -n "$NS"
 expect "list: memory shrink"       'shrink +app +memory limit +40Mi +200Mi +(InProgress|Error)' -n "$NS"
-expect "list: --reason filter"     '^1 pod\(s\)' -n "$NS" --reason infeasible
+expect "list: --reason filter"     '^1 pod\(s\)' -n "$NS" --reason deferred
 expect "list: -o json"             '"state": "Pending"' -n "$NS" -o json
 expect "explain: shortage"         "lacks [0-9]+m cpu" explain deferred -n "$NS"
 expect "explain: holder"           "$NS/filler +cpu" explain deferred -n "$NS"
-expect "explain: exceeds node"     'can never fit on this node' explain infeasible -n "$NS"
+[ "$INFEASIBLE" ] && expect "explain: exceeds node"     'can never fit on this node' explain infeasible -n "$NS"
 expect "explain: shrink note"      'not applied while usage is above the new limit' explain shrink -n "$NS"
 k get pods,nodes -A -o yaml > "$TMP/snap.yaml"
 expect "--from: list"              'deferred +app +cpu request .* Pending +Deferred' --from "$TMP/snap.yaml" -n "$NS"

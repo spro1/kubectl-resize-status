@@ -1,0 +1,9 @@
+NAMESPACE  POD       CONTAINER  RESOURCE        DESIRED  APPLIED  STATE        REASON      AGE   ALLOCATED  NODE      MESSAGE
+shop       api-7d9f  app        cpu request     2        1        Pending      Deferred    14m   1          worker-3  Node didn't have enough resource: cpu
+shop       api-7d9f  app        memory request  4Gi      2Gi      Pending      Deferred    14m   2Gi        worker-3  Node didn't have enough resource: cpu
+batch      etl-0     worker     memory request  64Gi     8Gi      Pending      Infeasible  120m  8Gi        worker-1  Node didn't have enough capacity: memory
+ml         infer-5c  server     memory limit    6Gi      8Gi      Error        Error       3m    -          worker-2  cannot decrease memory limits
+web        front-1   -          -               -        -        NotObserved  -           -     -          -         kubelet has not observed the latest spec (generation 3, observed 2)
+web        front-2   app        cpu request     1        1        Done         -           -     1          worker-2  -
+
+4 pod(s) with unfinished resizes (2 Pending, 1 Error, 1 NotObserved)

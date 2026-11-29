@@ -1,0 +1,15 @@
+Pod:      shop/api-7d9f   Node: worker-3   QoS: Burstable
+State:    Pending (Deferred) for 14m
+Message:  Node didn't have enough resource: cpu
+
+CONTAINER  RESOURCE        DESIRED  ALLOCATED  APPLIED  POLICY
+app        cpu request     2        1          1        NotRequired
+app        memory request  4Gi      2Gi        2Gi      RestartContainer
+app        memory limit    8Gi      -          8Gi      RestartContainer
+
+Why (estimated by this plugin, not reported by the kubelet)
+  ? node capacity not checked: nodes "worker-3" is forbidden
+
+Notes
+  • kubelet retries Deferred resizes; order is priority, then Guaranteed before Burstable, then wait time
+  • app/memory request uses RestartContainer: the container restarts when this resize is applied

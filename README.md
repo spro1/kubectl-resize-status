@@ -100,7 +100,19 @@ Verdict: would be DEFERRED
 - `--pod-level` targets pod-level resources (`spec.resources`) instead of a container.
 - `-f MANIFEST` compares a Pod, Deployment, StatefulSet, DaemonSet or ReplicaSet manifest with
   the pods it selects that are running now.
-- Exits with 1 when a resize would be rejected, infeasible or deferred, so it can gate a pull request.
+- `--check-kubelet` also reads the node's kubelet configuration, which is where the CPU manager,
+  Memory manager and swap settings live. Without it those checks are reported as "not checked".
+- When a memory limit shrinks and the Metrics API is available, current usage is compared with
+  the new limit: below usage means the kubelet would refuse it.
+- Exits with 1 when a resize would be rejected, refused, infeasible or deferred, so it can gate a pull request.
+
+| Verdict | Meaning |
+|---|---|
+| ACCEPTED | Nothing found that stops the resize |
+| DEFERRED | The node is full now; the kubelet retries when capacity frees up |
+| REFUSED | The API server accepts it, the kubelet does not apply it (memory limit below current usage) |
+| INFEASIBLE | Can never work on this node (beyond allocatable, or a static CPU/Memory manager with a Guaranteed pod) |
+| REJECTED | The API server refuses the request (QoS class change, removed limit, request above limit, ...) |
 
 ### Offline snapshots
 
@@ -129,14 +141,17 @@ Not goals: performing resizes, recommending sizes, integrating with a specific o
 |---|---|---|
 | pods | get, list | Everything |
 | nodes | get | Capacity estimate (also needs cluster-wide `list pods`). Skipped with a note if denied |
+| pods.metrics.k8s.io | get | Optional: usage comparison when a memory limit shrinks. A warning is shown instead if denied |
+| nodes/proxy | get | Only with `--check-kubelet` |
 
 No write access is used.
 
 ## Limits
 
-- The kubelet's CPU manager, Memory manager and swap settings are not in the Pod API. For Guaranteed
-  pods and nodes with swap the plugin tells you what it could not check instead of guessing.
-- Memory usage is not read from the Metrics API; a shrinking memory limit gets a warning, not a comparison.
+- The kubelet's CPU manager, Memory manager and swap settings are not in the Pod API. Without
+  `--check-kubelet` the plugin tells you what it could not check instead of guessing.
+- Tested on Kubernetes v1.35 and v1.36. From v1.36 the API server rejects a request above node
+  allocatable outright, where v1.35 leaves it Pending as Infeasible.
 - The capacity estimate counts other pods by what the kubelet allocated to them. If the kubelet
   disagrees with the estimate, its message is shown and takes precedence.
 
@@ -144,7 +159,9 @@ No write access is used.
 
 ```sh
 go test ./...          # unit tests
+go test ./pkg/render -update   # rewrite the output golden files after an intended change
 hack/e2e.sh            # Infeasible, Deferred and memory-shrink scenarios on kind v1.35 (needs Docker)
+IMAGE=kindest/node:v1.36.4 hack/e2e.sh   # the same on another Kubernetes version
 hack/release.sh v0.3.0 # archives for 6 platforms and the krew manifest in dist/
 ```
 

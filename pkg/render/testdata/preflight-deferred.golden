@@ -1,0 +1,6 @@
+Pod: shop/api-7d9f   Node: worker-3
+  ✓ only cpu and memory change
+  ? kubelet config not checked
+  ! app: memory request: resizePolicy is RestartContainer (container will restart)
+  ✗ cpu: worker-3 lacks 600m (would be Deferred)
+Verdict: would be DEFERRED

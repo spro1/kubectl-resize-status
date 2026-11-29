@@ -1,0 +1,24 @@
+Pod:      shop/api-7d9f   Node: worker-3   QoS: Burstable
+State:    Pending (Deferred) for 14m
+Message:  Node didn't have enough resource: cpu
+
+CONTAINER  RESOURCE        DESIRED  ALLOCATED  APPLIED  POLICY
+app        cpu request     2        1          1        NotRequired
+app        memory request  4Gi      2Gi        2Gi      RestartContainer
+app        memory limit    8Gi      -          8Gi      RestartContainer
+
+Why (estimated by this plugin, not reported by the kubelet)
+  ✗ worker-3 lacks 600m cpu for this resize
+      allocatable 16, requested by other pods 14600m, this pod wants 2
+  ✓ memory fits (pod wants 4Gi, 12Gi available to it)
+
+Largest cpu requests on worker-3 (priority not higher than this pod)
+  batch/report-gen-abc  cpu 2  priority 0
+  batch/etl-tmp-9x      cpu 1  priority 0
+
+Notes
+  • kubelet retries Deferred resizes; order is priority, then Guaranteed before Burstable, then wait time
+  • app/memory request uses RestartContainer: the container restarts when this resize is applied
+
+Next steps
+  • Free 600m cpu on worker-3, or lower the pod's total cpu request to 1400m or less

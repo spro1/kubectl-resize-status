@@ -1,0 +1,9 @@
+Pod:      ml/infer-5c   Node: worker-2   QoS: Burstable
+State:    Error for 3m
+Message:  cannot decrease memory limits
+
+CONTAINER  RESOURCE      DESIRED  ALLOCATED  APPLIED  POLICY
+server     memory limit  6Gi      -          8Gi      NotRequired
+
+Notes
+  • server memory limit is changing: a decrease is not applied while usage is above the new limit

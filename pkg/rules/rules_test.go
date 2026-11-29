@@ -1,11 +1,14 @@
 package rules
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
+
+	"github.com/spro1/kubectl-resize-status/pkg/collect"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
@@ -87,7 +90,65 @@ func TestCheck(t *testing.T) {
 		{"swap node, memory without restart",
 			func(in *Input) { in.Node.Status.NodeInfo.Swap = &corev1.NodeSwapStatus{Capacity: new(int64(1 << 30))} },
 			func(p *corev1.Pod) { p.Spec.Containers[0].Resources.Requests[corev1.ResourceMemory] = q("1536Mi") },
-			Warn, "n1 has swap"},
+			Unknown, "n1 has swap space"},
+		{"swap node with LimitedSwap, memory without restart",
+			func(in *Input) {
+				in.Node.Status.NodeInfo.Swap = &corev1.NodeSwapStatus{Capacity: new(int64(1 << 30))}
+				in.Kubelet = &collect.KubeletConfig{}
+				in.Kubelet.MemorySwap.SwapBehavior = "LimitedSwap"
+			},
+			func(p *corev1.Pod) { p.Spec.Containers[0].Resources.Requests[corev1.ResourceMemory] = q("1536Mi") },
+			Warn, "n1 uses LimitedSwap"},
+		{"swap node with NoSwap is not worth a word",
+			func(in *Input) {
+				in.Node.Status.NodeInfo.Swap = &corev1.NodeSwapStatus{Capacity: new(int64(1 << 30))}
+				in.Kubelet = &collect.KubeletConfig{}
+			},
+			func(p *corev1.Pod) { p.Spec.Containers[0].Resources.Requests[corev1.ResourceMemory] = q("1536Mi") },
+			OK, "memory fits on n1"},
+		{"static CPU manager, whole CPUs",
+			func(in *Input) {
+				guaranteed(in.Current, "1")
+				in.Kubelet = &collect.KubeletConfig{CPUManagerPolicy: "static"}
+			},
+			func(p *corev1.Pod) { guaranteed(p, "2") },
+			Infeasible, "static CPU manager"},
+		{"static CPU manager, fractional CPUs are refused just the same",
+			func(in *Input) {
+				guaranteed(in.Current, "500m")
+				in.Kubelet = &collect.KubeletConfig{CPUManagerPolicy: "static"}
+			},
+			func(p *corev1.Pod) { guaranteed(p, "700m") },
+			Infeasible, "static CPU manager"},
+		{"Static Memory manager",
+			func(in *Input) {
+				guaranteed(in.Current, "500m")
+				in.Kubelet = &collect.KubeletConfig{MemoryManagerPolicy: "Static"}
+			},
+			func(p *corev1.Pod) {
+				guaranteed(p, "500m")
+				p.Spec.Containers[0].Resources.Requests[corev1.ResourceMemory] = q("2Gi")
+				p.Spec.Containers[0].Resources.Limits[corev1.ResourceMemory] = q("2Gi")
+			},
+			Infeasible, "Static Memory manager"},
+		{"memory limit shrink below usage",
+			func(in *Input) { in.Usage = map[string]resource.Quantity{"app": q("1800Mi")} },
+			func(p *corev1.Pod) { p.Spec.Containers[0].Resources.Limits[corev1.ResourceMemory] = q("1536Mi") },
+			Refused, "the container uses 1800Mi"},
+		{"memory limit raised in the spec but still below what is applied",
+			func(in *Input) {
+				// an earlier shrink to 1Gi is unapplied: the container still runs with 2Gi
+				in.Current.Spec.Containers[0].Resources.Limits[corev1.ResourceMemory] = q("1Gi")
+				in.Current.Status.ContainerStatuses = []corev1.ContainerStatus{{Name: "app", Resources: &corev1.ResourceRequirements{
+					Limits: corev1.ResourceList{corev1.ResourceMemory: q("2Gi")}}}}
+				in.Usage = map[string]resource.Quantity{"app": q("1800Mi")}
+			},
+			func(p *corev1.Pod) { p.Spec.Containers[0].Resources.Limits[corev1.ResourceMemory] = q("1536Mi") },
+			Refused, "shrinks 2Gi -> 1536Mi but the container uses 1800Mi"},
+		{"memory limit shrink above usage",
+			func(in *Input) { in.Usage = map[string]resource.Quantity{"app": q("100Mi")} },
+			func(p *corev1.Pod) { p.Spec.Containers[0].Resources.Limits[corev1.ResourceMemory] = q("1536Mi") },
+			OK, "current usage 100Mi is below it"},
 		{"beyond node allocatable", nil,
 			func(p *corev1.Pod) { p.Spec.Containers[0].Resources.Requests[corev1.ResourceCPU] = q("16") },
 			Infeasible, "has only 8 allocatable"},
@@ -114,9 +175,13 @@ func TestCheck(t *testing.T) {
 			func(p *corev1.Pod) { p.Spec.Containers[0].Resources.Requests[corev1.ResourceMemory] = q("3Gi") },
 			Rejected, "memory request 3Gi exceeds its limit 2Gi"},
 		{"node unknown",
-			func(in *Input) { in.Node = nil },
+			func(in *Input) { in.Node = nil; in.NodeErr = errors.New("nodes is forbidden") },
 			func(p *corev1.Pod) { p.Spec.Containers[0].Resources.Requests[corev1.ResourceCPU] = q("2") },
-			Unknown, "node capacity not checked"},
+			Unknown, "node capacity not checked: nodes is forbidden"},
+		{"pod not scheduled",
+			func(in *Input) { in.Node = nil; in.Current.Spec.NodeName = "" },
+			func(p *corev1.Pod) { p.Spec.Containers[0].Resources.Requests[corev1.ResourceCPU] = q("2") },
+			Unknown, "not assigned to a node yet"},
 		{"no change", nil, func(*corev1.Pod) {}, OK, "nothing to resize"},
 	}
 	for _, tt := range tests {

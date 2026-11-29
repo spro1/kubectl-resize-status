@@ -169,6 +169,10 @@ func Explain(w io.Writer, r state.Report, fits []capacity.Fit, capErr error, now
 			notes = append(notes, fmt.Sprintf("%s memory limit is changing: a decrease is not applied while usage is above the new limit", x.Container))
 		}
 	}
+	if r.State == state.Done && len(unfinished(r.Resources)) > 0 {
+		// seen on v1.36: a pod-level cpu request of 300m is reported back as 284m once applied
+		notes = append(notes, "no resize is pending; applied values are read back from cgroups and can differ from the spec by rounding")
+	}
 	section(w, "Notes", notes)
 	section(w, "Next steps", next)
 }

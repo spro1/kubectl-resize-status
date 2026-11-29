@@ -70,7 +70,8 @@ func main() {
 		olderThan                    time.Duration
 	)
 	root := &cobra.Command{
-		Use:           "kubectl resize-status",
+		Use:           "resize-status",
+		Annotations:   map[string]string{cobra.CommandDisplayNameAnnotation: "kubectl resize-status"},
 		Short:         "Show pods whose in-place resize has not been applied, and why",
 		Version:       version,
 		Args:          cobra.NoArgs,
@@ -103,7 +104,6 @@ func main() {
 			return render.List(cmd.OutOrStdout(), reps, output, now)
 		},
 	}
-	root.SetVersionTemplate("kubectl-resize-status {{.Version}}\n") // cobra would print just "kubectl"
 	flags.AddFlags(root.PersistentFlags())
 	root.PersistentFlags().StringVar(&from, "from", "", "Read a snapshot file (`kubectl get pods,nodes -A -o yaml`) instead of the cluster")
 	f := root.Flags()
@@ -146,6 +146,7 @@ func main() {
 	var (
 		container string
 		podLevel  bool
+		kubelet   bool
 		files     []string
 		values    = map[string]*string{"cpu request": new(string), "cpu limit": new(string), "memory request": new(string), "memory limit": new(string)}
 	)
@@ -190,9 +191,19 @@ func main() {
 					d, ok := nodes[name]
 					if !ok {
 						d.node, d.pods, d.err = nodeInfo(ctx, src, name)
+						if kubelet {
+							var err error
+							if d.kubelet, err = src.KubeletConfig(ctx, name); err != nil {
+								fmt.Fprintf(os.Stderr, "warning: --check-kubelet: %v\n", err)
+							}
+						}
 						nodes[name] = d
 					}
-					in.Node, in.NodePods, in.NodeErr = d.node, d.pods, d.err
+					in.Node, in.NodePods, in.NodeErr, in.Kubelet = d.node, d.pods, d.err, d.kubelet
+				}
+				if rules.ShrinksMemoryLimit(cur, des) {
+					// Optional: without the Metrics API (or access to it) the rule falls back to a warning.
+					in.Usage, _ = src.MemoryUsage(ctx, cur.Namespace, cur.Name)
 				}
 				fs := rules.Check(in)
 				render.Preflight(cmd.OutOrStdout(), fmt.Sprintf("Pod: %s/%s   Node: %s", cur.Namespace, cur.Name, cur.Spec.NodeName), fs)
@@ -280,6 +291,7 @@ func main() {
 	pf := preflight.Flags()
 	pf.StringVarP(&container, "container", "c", "", "Container to resize (default: the pod's only container)")
 	pf.BoolVar(&podLevel, "pod-level", false, "Resize pod-level resources (spec.resources) instead of a container")
+	pf.BoolVar(&kubelet, "check-kubelet", false, "Read the node's kubelet config to check CPU/Memory manager and swap settings (needs get on nodes/proxy)")
 	pf.StringSliceVarP(&files, "filename", "f", nil, "Workload manifest to compare with its running pods")
 	for key, v := range values {
 		pf.StringVar(v, strings.ReplaceAll(key, " ", "-"), "", "Proposed "+key)
@@ -296,9 +308,10 @@ func main() {
 }
 
 type nodeData struct {
-	node *corev1.Node
-	pods []corev1.Pod
-	err  error
+	kubelet *collect.KubeletConfig
+	node    *corev1.Node
+	pods    []corev1.Pod
+	err     error
 }
 
 // nodeInfo needs get on nodes and cluster-wide list on pods; without them callers report the error and move on.

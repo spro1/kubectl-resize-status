@@ -1,0 +1,82 @@
+- message: 'Node didn''t have enough resource: cpu'
+  namespace: shop
+  node: worker-3
+  pod: api-7d9f
+  qos: Burstable
+  reason: Deferred
+  resources:
+  - allocated: "1"
+    applied: "1"
+    container: app
+    desired: "2"
+    policy: NotRequired
+    resource: cpu request
+    unfinished: true
+  - allocated: 2Gi
+    applied: 2Gi
+    container: app
+    desired: 4Gi
+    policy: RestartContainer
+    resource: memory request
+    unfinished: true
+  - allocated: '-'
+    applied: 8Gi
+    container: app
+    desired: 8Gi
+    policy: RestartContainer
+    resource: memory limit
+    unfinished: false
+  since: "2026-11-29T11:46:00Z"
+  state: Pending
+- message: 'Node didn''t have enough capacity: memory'
+  namespace: batch
+  node: worker-1
+  pod: etl-0
+  qos: Burstable
+  reason: Infeasible
+  resources:
+  - allocated: 8Gi
+    applied: 8Gi
+    container: worker
+    desired: 64Gi
+    policy: NotRequired
+    resource: memory request
+    unfinished: true
+  since: "2026-11-29T10:00:00Z"
+  state: Pending
+- message: cannot decrease memory limits
+  namespace: ml
+  node: worker-2
+  pod: infer-5c
+  qos: Burstable
+  reason: Error
+  resources:
+  - allocated: '-'
+    applied: 8Gi
+    container: server
+    desired: 6Gi
+    policy: NotRequired
+    resource: memory limit
+    unfinished: true
+  since: "2026-11-29T11:57:00Z"
+  state: Error
+- message: kubelet has not observed the latest spec (generation 3, observed 2)
+  namespace: web
+  node: ""
+  pod: front-1
+  qos: ""
+  resources: null
+  state: NotObserved
+- namespace: web
+  node: worker-2
+  pod: front-2
+  qos: Guaranteed
+  resources:
+  - allocated: "1"
+    applied: "1"
+    container: app
+    desired: "1"
+    policy: NotRequired
+    resource: cpu request
+    unfinished: false
+  state: Done

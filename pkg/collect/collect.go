@@ -4,6 +4,7 @@ package collect
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/util/yaml"
@@ -25,6 +27,19 @@ type Source interface {
 	Pod(ctx context.Context, namespace, name string) (*corev1.Pod, error)
 	Node(ctx context.Context, name string) (*corev1.Node, error)
 	Now() time.Time // reference time for ages
+	// KubeletConfig reads the node's live kubelet configuration. Needs get on nodes/proxy.
+	KubeletConfig(ctx context.Context, node string) (*KubeletConfig, error)
+	// MemoryUsage returns current memory usage per container from the Metrics API.
+	MemoryUsage(ctx context.Context, namespace, pod string) (map[string]resource.Quantity, error)
+}
+
+// KubeletConfig holds the kubelet settings that decide whether a resize is possible but are not in the Pod API.
+type KubeletConfig struct {
+	CPUManagerPolicy    string `json:"cpuManagerPolicy"`
+	MemoryManagerPolicy string `json:"memoryManagerPolicy"`
+	MemorySwap          struct {
+		SwapBehavior string `json:"swapBehavior"`
+	} `json:"memorySwap"`
 }
 
 type Cluster struct{ Client kubernetes.Interface }
@@ -52,6 +67,46 @@ func (c Cluster) Node(ctx context.Context, name string) (*corev1.Node, error) {
 }
 
 func (Cluster) Now() time.Time { return time.Now() }
+
+func (c Cluster) KubeletConfig(ctx context.Context, node string) (*KubeletConfig, error) {
+	raw, err := c.Client.CoreV1().RESTClient().Get().AbsPath("/api/v1/nodes", node, "proxy", "configz").DoRaw(ctx)
+	if err != nil {
+		// the proxy answers in plain text, so the client error alone is just "unknown"
+		return nil, fmt.Errorf("cannot read the kubelet config of %s (needs get on nodes/proxy): %w", node, err)
+	}
+	var out struct {
+		Config KubeletConfig `json:"kubeletconfig"`
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return nil, fmt.Errorf("kubelet configz of %s: %w", node, err)
+	}
+	return &out.Config, nil
+}
+
+func (c Cluster) MemoryUsage(ctx context.Context, namespace, pod string) (map[string]resource.Quantity, error) {
+	// Raw request: one GET does not justify depending on k8s.io/metrics.
+	raw, err := c.Client.CoreV1().RESTClient().Get().
+		AbsPath("/apis/metrics.k8s.io/v1beta1/namespaces", namespace, "pods", pod).DoRaw(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var out struct {
+		Containers []struct {
+			Name  string              `json:"name"`
+			Usage corev1.ResourceList `json:"usage"`
+		} `json:"containers"`
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return nil, fmt.Errorf("pod metrics of %s/%s: %w", namespace, pod, err)
+	}
+	usage := map[string]resource.Quantity{}
+	for _, c := range out.Containers {
+		if q, ok := c.Usage[corev1.ResourceMemory]; ok {
+			usage[c.Name] = q
+		}
+	}
+	return usage, nil
+}
 
 // Snapshot is the output of `kubectl get pods,nodes -A -o yaml` (or json), read offline.
 type Snapshot struct {
@@ -146,3 +201,11 @@ func (s *Snapshot) Node(_ context.Context, name string) (*corev1.Node, error) {
 }
 
 func (s *Snapshot) Now() time.Time { return s.taken }
+
+func (*Snapshot) KubeletConfig(context.Context, string) (*KubeletConfig, error) {
+	return nil, errors.New("kubelet config is not part of a snapshot")
+}
+
+func (*Snapshot) MemoryUsage(context.Context, string, string) (map[string]resource.Quantity, error) {
+	return nil, errors.New("metrics are not part of a snapshot")
+}
